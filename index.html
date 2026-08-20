@@ -127,6 +127,15 @@
     background:var(--salida);
     color:var(--salida-ink);
   }
+  .segmented button.active[data-destino]{
+    background:var(--accent);
+    color:var(--accent-ink);
+  }
+  .segmented-3 button{
+    font-size:12px;
+    padding:12px 2px;
+    letter-spacing:.01em;
+  }
 
   /* Scanner card */
   .scan-card{
@@ -433,9 +442,13 @@
           <span>Modelo</span>
           <div class="log-code" id="known-modelo">—</div>
         </div>
-        <div class="qty-row">
+        <div class="qty-row" style="margin-bottom:8px;">
           <span>Talla</span>
           <div class="log-code" id="known-talla">—</div>
+        </div>
+        <div class="qty-row">
+          <span>Color</span>
+          <div class="log-code" id="known-color">—</div>
         </div>
       </div>
 
@@ -447,6 +460,19 @@
         <div class="field">
           <label for="input-talla">Talla</label>
           <input id="input-talla" type="text" placeholder="Ej: 39" />
+        </div>
+        <div class="field">
+          <label for="input-color">Color</label>
+          <input id="input-color" type="text" placeholder="Ej: Negro" />
+        </div>
+      </div>
+
+      <div id="destino-fields" style="display:none;">
+        <label style="display:block; font-family:'IBM Plex Mono',monospace; font-size:11px; color:var(--text-dim); text-transform:uppercase; letter-spacing:.08em; margin-bottom:6px;">Destino de la salida</label>
+        <div class="segmented segmented-3">
+          <button type="button" data-destino="local_spot" class="destino-btn">Local Spot</button>
+          <button type="button" data-destino="local_fixus" class="destino-btn">Local Fixus</button>
+          <button type="button" data-destino="venta" class="destino-btn">Venta</button>
         </div>
       </div>
 
@@ -509,6 +535,9 @@ const els = {
   newFields: document.getElementById('new-product-fields'),
   inputModelo: document.getElementById('input-modelo'),
   inputTalla: document.getElementById('input-talla'),
+  inputColor: document.getElementById('input-color'),
+  knownColor: document.getElementById('known-color'),
+  destinoFields: document.getElementById('destino-fields'),
   logList: document.getElementById('log-list'),
   gearBtn: document.getElementById('gear-btn'),
   configBanner: document.getElementById('config-banner'),
@@ -592,8 +621,8 @@ function renderLog(){
     <div class="log-item">
       <span class="log-tag ${item.tipo}">${item.tipo === 'entrada' ? 'Entró' : 'Salió'}</span>
       <div class="log-mid">
-        <div class="log-code">${escapeHtml(item.codigo)}${item.modelo ? ' · ' + escapeHtml(item.modelo) : ''}${item.talla ? ' · T' + escapeHtml(item.talla) : ''}</div>
-        <div class="log-time">${item.hora}</div>
+        <div class="log-code">${escapeHtml(item.codigo)}${item.modelo ? ' · ' + escapeHtml(item.modelo) : ''}${item.talla ? ' · T' + escapeHtml(item.talla) : ''}${item.color ? ' · ' + escapeHtml(item.color) : ''}</div>
+        <div class="log-time">${item.hora}${item.destino ? ' · ' + ({local_spot:'Local Spot', local_fixus:'Local Fixus', venta:'Venta'}[item.destino] || item.destino) : ''}</div>
       </div>
       <div class="log-stock">stock: ${item.stock}</div>
     </div>
@@ -688,7 +717,7 @@ async function handleCode(codigo){
     if(!data.success){ throw new Error(data.error || 'No se pudo consultar el código'); }
 
     if(data.existe){
-      openConfirm(codigo, { known: true, modelo: data.modelo, talla: data.talla });
+      openConfirm(codigo, { known: true, modelo: data.modelo, talla: data.talla, color: data.color });
     }else if(state.tipo === 'salida'){
       showError('Ese código no está en el inventario todavía. Registrá primero una entrada.');
     }else{
@@ -704,6 +733,7 @@ function openConfirm(codigo, info){
   state.pendingCode = codigo;
   state.productKnown = info.known;
   state.qty = 1;
+  state.destino = null;
   els.qtyValue.textContent = '1';
   els.confirmCode.textContent = codigo;
 
@@ -712,14 +742,32 @@ function openConfirm(codigo, info){
     els.newFields.style.display = 'none';
     els.knownModelo.textContent = info.modelo || '—';
     els.knownTalla.textContent = info.talla || '—';
+    els.knownColor.textContent = info.color || '—';
   }else{
     els.knownInfo.style.display = 'none';
     els.newFields.style.display = 'flex';
     els.inputModelo.value = '';
     els.inputTalla.value = '';
+    els.inputColor.value = '';
   }
+
+  if(state.tipo === 'salida'){
+    els.destinoFields.style.display = 'block';
+    document.querySelectorAll('.destino-btn').forEach(b => b.classList.remove('active'));
+  }else{
+    els.destinoFields.style.display = 'none';
+  }
+
   els.confirmCard.style.display = 'flex';
 }
+
+document.querySelectorAll('.destino-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.destino-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.destino = btn.dataset.destino;
+  });
+});
 
 els.confirmCancel.addEventListener('click', () => {
   els.confirmCard.style.display = 'none';
@@ -743,14 +791,20 @@ async function submitMovimiento(){
     return;
   }
 
-  let modelo = '', talla = '';
+  let modelo = '', talla = '', color = '';
   if(!state.productKnown){
     modelo = els.inputModelo.value.trim();
     talla = els.inputTalla.value.trim();
-    if(!modelo || !talla){
-      showError('Completá el modelo y la talla para este código nuevo.');
+    color = els.inputColor.value.trim();
+    if(!modelo || !talla || !color){
+      showError('Completá el modelo, la talla y el color para este código nuevo.');
       return;
     }
+  }
+
+  if(state.tipo === 'salida' && !state.destino){
+    showError('Indicá si la salida es a un local o por una venta.');
+    return;
   }
 
   els.confirmSubmit.disabled = true;
@@ -759,7 +813,7 @@ async function submitMovimiento(){
     const resp = await fetch(state.scriptUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ codigo: state.pendingCode, tipo: state.tipo, cantidad: state.qty, modelo, talla })
+      body: JSON.stringify({ codigo: state.pendingCode, tipo: state.tipo, cantidad: state.qty, modelo, talla, color, destino: state.destino || '' })
     });
     const data = await resp.json();
     if(!data.success){ throw new Error(data.error || 'Error desconocido'); }
@@ -769,8 +823,10 @@ async function submitMovimiento(){
       codigo: state.pendingCode,
       modelo: data.modelo,
       talla: data.talla,
+      color: data.color,
       tipo: state.tipo,
       cantidad: state.qty,
+      destino: data.destino,
       stock: data.stock,
       hora: now.toLocaleString()
     });
