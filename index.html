@@ -420,11 +420,36 @@
       </div>
     </div>
 
+    <div id="lookup-banner" class="banner info" style="display:none;">Buscando código…</div>
+
     <div id="confirm-card" class="confirm-card" style="display:none;">
       <div>
         <div class="confirm-code-label">Código escaneado</div>
         <div class="confirm-code" id="confirm-code">—</div>
       </div>
+
+      <div id="known-product-info" style="display:none;">
+        <div class="qty-row" style="margin-bottom:8px;">
+          <span>Modelo</span>
+          <div class="log-code" id="known-modelo">—</div>
+        </div>
+        <div class="qty-row">
+          <span>Talla</span>
+          <div class="log-code" id="known-talla">—</div>
+        </div>
+      </div>
+
+      <div id="new-product-fields" style="display:none; flex-direction:column; gap:10px;">
+        <div class="field">
+          <label for="input-modelo">Modelo (código nuevo)</label>
+          <input id="input-modelo" type="text" placeholder="Ej: Air Runner 200" />
+        </div>
+        <div class="field">
+          <label for="input-talla">Talla</label>
+          <input id="input-talla" type="text" placeholder="Ej: 39" />
+        </div>
+      </div>
+
       <div class="qty-row">
         <span>Cantidad</span>
         <div class="qty-controls">
@@ -477,6 +502,13 @@ const els = {
   qtyMinus: document.getElementById('qty-minus'),
   qtyPlus: document.getElementById('qty-plus'),
   qtyValue: document.getElementById('qty-value'),
+  lookupBanner: document.getElementById('lookup-banner'),
+  knownInfo: document.getElementById('known-product-info'),
+  knownModelo: document.getElementById('known-modelo'),
+  knownTalla: document.getElementById('known-talla'),
+  newFields: document.getElementById('new-product-fields'),
+  inputModelo: document.getElementById('input-modelo'),
+  inputTalla: document.getElementById('input-talla'),
   logList: document.getElementById('log-list'),
   gearBtn: document.getElementById('gear-btn'),
   configBanner: document.getElementById('config-banner'),
@@ -560,7 +592,7 @@ function renderLog(){
     <div class="log-item">
       <span class="log-tag ${item.tipo}">${item.tipo === 'entrada' ? 'Entró' : 'Salió'}</span>
       <div class="log-mid">
-        <div class="log-code">${escapeHtml(item.codigo)}</div>
+        <div class="log-code">${escapeHtml(item.codigo)}${item.modelo ? ' · ' + escapeHtml(item.modelo) : ''}${item.talla ? ' · T' + escapeHtml(item.talla) : ''}</div>
         <div class="log-time">${item.hora}</div>
       </div>
       <div class="log-stock">stock: ${item.stock}</div>
@@ -627,7 +659,7 @@ function resetScannerUI(){
 
 function onScanSuccess(decodedText){
   stopScanner();
-  openConfirm(decodedText);
+  handleCode(decodedText);
 }
 
 els.scanBtn.addEventListener('click', startScanner);
@@ -638,15 +670,54 @@ els.manualToggle.addEventListener('click', () => {
 });
 els.manualGo.addEventListener('click', () => {
   const val = els.manualInput.value.trim();
-  if(val){ openConfirm(val); els.manualInput.value=''; els.manualRow.style.display='none'; }
+  if(val){ handleCode(val); els.manualInput.value=''; els.manualRow.style.display='none'; }
 });
 
-// ---------- Confirm card ----------
-function openConfirm(codigo){
+// ---------- Lookup + Confirm card ----------
+async function handleCode(codigo){
+  if(!state.scriptUrl){
+    els.configBanner.style.display = 'block';
+    showError('Configurá primero el enlace a tu Google Sheet (ícono de ajustes).');
+    return;
+  }
+  els.lookupBanner.style.display = 'block';
+  try{
+    const resp = await fetch(state.scriptUrl + '?codigo=' + encodeURIComponent(codigo));
+    const data = await resp.json();
+    els.lookupBanner.style.display = 'none';
+    if(!data.success){ throw new Error(data.error || 'No se pudo consultar el código'); }
+
+    if(data.existe){
+      openConfirm(codigo, { known: true, modelo: data.modelo, talla: data.talla });
+    }else if(state.tipo === 'salida'){
+      showError('Ese código no está en el inventario todavía. Registrá primero una entrada.');
+    }else{
+      openConfirm(codigo, { known: false });
+    }
+  }catch(err){
+    els.lookupBanner.style.display = 'none';
+    showError('No se pudo consultar el código: ' + err.message);
+  }
+}
+
+function openConfirm(codigo, info){
   state.pendingCode = codigo;
+  state.productKnown = info.known;
   state.qty = 1;
   els.qtyValue.textContent = '1';
   els.confirmCode.textContent = codigo;
+
+  if(info.known){
+    els.knownInfo.style.display = 'block';
+    els.newFields.style.display = 'none';
+    els.knownModelo.textContent = info.modelo || '—';
+    els.knownTalla.textContent = info.talla || '—';
+  }else{
+    els.knownInfo.style.display = 'none';
+    els.newFields.style.display = 'flex';
+    els.inputModelo.value = '';
+    els.inputTalla.value = '';
+  }
   els.confirmCard.style.display = 'flex';
 }
 
@@ -671,13 +742,24 @@ async function submitMovimiento(){
     showError('Configurá primero el enlace a tu Google Sheet.');
     return;
   }
+
+  let modelo = '', talla = '';
+  if(!state.productKnown){
+    modelo = els.inputModelo.value.trim();
+    talla = els.inputTalla.value.trim();
+    if(!modelo || !talla){
+      showError('Completá el modelo y la talla para este código nuevo.');
+      return;
+    }
+  }
+
   els.confirmSubmit.disabled = true;
   els.confirmSubmit.textContent = 'Registrando…';
   try{
     const resp = await fetch(state.scriptUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ codigo: state.pendingCode, tipo: state.tipo, cantidad: state.qty })
+      body: JSON.stringify({ codigo: state.pendingCode, tipo: state.tipo, cantidad: state.qty, modelo, talla })
     });
     const data = await resp.json();
     if(!data.success){ throw new Error(data.error || 'Error desconocido'); }
@@ -685,6 +767,8 @@ async function submitMovimiento(){
     const now = new Date();
     state.log.unshift({
       codigo: state.pendingCode,
+      modelo: data.modelo,
+      talla: data.talla,
       tipo: state.tipo,
       cantidad: state.qty,
       stock: data.stock,
