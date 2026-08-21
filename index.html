@@ -136,6 +136,15 @@
     padding:12px 2px;
     letter-spacing:.01em;
   }
+  .segmented-4{
+    flex-wrap:wrap;
+  }
+  .segmented-4 button{
+    flex:1 1 calc(50% - 4px);
+    font-size:12px;
+    padding:11px 2px;
+    letter-spacing:.01em;
+  }
 
   /* Scanner card */
   .scan-card{
@@ -469,10 +478,15 @@
 
       <div id="destino-fields" style="display:none;">
         <label style="display:block; font-family:'IBM Plex Mono',monospace; font-size:11px; color:var(--text-dim); text-transform:uppercase; letter-spacing:.08em; margin-bottom:6px;">Destino de la salida</label>
-        <div class="segmented segmented-3">
+        <div class="segmented segmented-4">
           <button type="button" data-destino="local_spot" class="destino-btn">Local Spot</button>
           <button type="button" data-destino="local_fixus" class="destino-btn">Local Fixus</button>
           <button type="button" data-destino="venta" class="destino-btn">Venta</button>
+          <button type="button" data-destino="otro" class="destino-btn">Otro</button>
+        </div>
+        <div id="comentario-field" class="field" style="display:none; margin-top:10px;">
+          <label for="input-comentario">Comentario</label>
+          <input id="input-comentario" type="text" placeholder="Ej: reposición dañada, muestra para proveedor..." />
         </div>
       </div>
 
@@ -538,6 +552,8 @@ const els = {
   inputColor: document.getElementById('input-color'),
   knownColor: document.getElementById('known-color'),
   destinoFields: document.getElementById('destino-fields'),
+  comentarioField: document.getElementById('comentario-field'),
+  inputComentario: document.getElementById('input-comentario'),
   logList: document.getElementById('log-list'),
   gearBtn: document.getElementById('gear-btn'),
   configBanner: document.getElementById('config-banner'),
@@ -622,7 +638,7 @@ function renderLog(){
       <span class="log-tag ${item.tipo}">${item.tipo === 'entrada' ? 'Entró' : 'Salió'}</span>
       <div class="log-mid">
         <div class="log-code">${escapeHtml(item.codigo)}${item.modelo ? ' · ' + escapeHtml(item.modelo) : ''}${item.talla ? ' · T' + escapeHtml(item.talla) : ''}${item.color ? ' · ' + escapeHtml(item.color) : ''}</div>
-        <div class="log-time">${item.hora}${item.destino ? ' · ' + ({local_spot:'Local Spot', local_fixus:'Local Fixus', venta:'Venta'}[item.destino] || item.destino) : ''}</div>
+        <div class="log-time">${item.hora}${item.destino ? ' · ' + ({local_spot:'Local Spot', local_fixus:'Local Fixus', venta:'Venta', otro:'Otro'}[item.destino] || item.destino) : ''}${item.destino === 'otro' && item.comentario ? ' (' + escapeHtml(item.comentario) + ')' : ''}</div>
       </div>
       <div class="log-stock">stock: ${item.stock}</div>
     </div>
@@ -754,6 +770,8 @@ function openConfirm(codigo, info){
   if(state.tipo === 'salida'){
     els.destinoFields.style.display = 'block';
     document.querySelectorAll('.destino-btn').forEach(b => b.classList.remove('active'));
+    els.comentarioField.style.display = 'none';
+    els.inputComentario.value = '';
   }else{
     els.destinoFields.style.display = 'none';
   }
@@ -766,6 +784,7 @@ document.querySelectorAll('.destino-btn').forEach(btn => {
     document.querySelectorAll('.destino-btn').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
     state.destino = btn.dataset.destino;
+    els.comentarioField.style.display = (state.destino === 'otro') ? 'block' : 'none';
   });
 });
 
@@ -803,8 +822,17 @@ async function submitMovimiento(){
   }
 
   if(state.tipo === 'salida' && !state.destino){
-    showError('Indicá si la salida es a un local o por una venta.');
+    showError('Indicá el destino de la salida.');
     return;
+  }
+
+  let comentario = '';
+  if(state.tipo === 'salida' && state.destino === 'otro'){
+    comentario = els.inputComentario.value.trim();
+    if(!comentario){
+      showError('Agregá un comentario para el destino "Otro".');
+      return;
+    }
   }
 
   els.confirmSubmit.disabled = true;
@@ -813,7 +841,7 @@ async function submitMovimiento(){
     const resp = await fetch(state.scriptUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ codigo: state.pendingCode, tipo: state.tipo, cantidad: state.qty, modelo, talla, color, destino: state.destino || '' })
+      body: JSON.stringify({ codigo: state.pendingCode, tipo: state.tipo, cantidad: state.qty, modelo, talla, color, destino: state.destino || '', comentario })
     });
     const data = await resp.json();
     if(!data.success){ throw new Error(data.error || 'Error desconocido'); }
@@ -827,6 +855,7 @@ async function submitMovimiento(){
       tipo: state.tipo,
       cantidad: state.qty,
       destino: data.destino,
+      comentario: data.comentario,
       stock: data.stock,
       hora: now.toLocaleString()
     });
