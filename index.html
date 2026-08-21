@@ -418,7 +418,7 @@
 
     <div id="error-banner" class="banner error" style="display:none;"></div>
 
-    <div class="segmented" role="tablist" aria-label="Tipo de movimiento">
+    <div class="segmented" id="tipo-segmented" role="tablist" aria-label="Tipo de movimiento">
       <button data-tipo="entrada" class="active">Entrada</button>
       <button data-tipo="salida">Salida</button>
     </div>
@@ -526,7 +526,7 @@ const state = {
 let html5QrCode = null;
 
 const els = {
-  segBtns: document.querySelectorAll('.segmented button'),
+  segBtns: document.querySelectorAll('#tipo-segmented button'),
   reader: document.getElementById('reader'),
   placeholder: document.getElementById('scan-placeholder'),
   scanBtn: document.getElementById('scan-btn'),
